@@ -1,0 +1,7 @@
+# Python and Virtual Environments
+venv/
+__pycache__/
+*.pyc
+
+# VS Code specific settings
+.vscode/
