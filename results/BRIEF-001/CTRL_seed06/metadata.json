@@ -1,0 +1,326 @@
+{
+  "brief": "BRIEF-001",
+  "status": "complete",
+  "condition": "CTRL",
+  "seed": 6,
+  "duration": 2400.0,
+  "n_steps_planned": 288000,
+  "end_time": 2400.000000007149,
+  "extinct_at": null,
+  "final_population": 120,
+  "counters": {
+    "births": 3006,
+    "deaths_starvation": 2838,
+    "deaths_old_age": 88,
+    "deaths_numerical_error": 0
+  },
+  "nan_events": [],
+  "nan_failure_fraction": 0.01,
+  "time_at_cap_seconds": 1516.7,
+  "wall_clock_seconds": 775.8655165389999,
+  "food_item_counts": {
+    "Control_TL": 92,
+    "Control_TR": 92,
+    "Control_BL": 92,
+    "Control_BR": 92
+  },
+  "food_item_total": 368,
+  "quadrants": {
+    "TL": "Control_TL",
+    "TR": "Control_TR",
+    "BL": "Control_BL",
+    "BR": "Control_BR"
+  },
+  "git": {
+    "commit": "16867995f23c43b2559a4b7c7a6e0531b8c12adb",
+    "dirty": false,
+    "status_porcelain": "",
+    "allow_dirty_used": false
+  },
+  "environment": {
+    "python": "3.13.18",
+    "platform": "Linux-6.18.44-fc-v1422-x86_64-with-glibc2.39",
+    "pymunk": "7.4.0",
+    "numpy": "2.5.3",
+    "pandas": "3.0.5"
+  },
+  "drag_model": {
+    "description": "anisotropic LINEAR drag (resistive force theory: separate tangent/normal coefficients, exponential velocity decay per step) + optional QUADRATIC normal drag sampled at 5 points along each segment (implicit step); quadratic term is skipped when c_q == 0",
+    "drag_quadratic_per_biome": {
+      "Control_TL": 0.0,
+      "Control_TR": 0.0,
+      "Control_BL": 0.0,
+      "Control_BR": 0.0
+    },
+    "quadratic_enabled": false,
+    "constants": {
+      "TIME_STEP": 0.008333333333333333,
+      "QUAD_DRAG_SAMPLES": 5,
+      "SEGMENT_DENSITY": 0.001,
+      "MOTOR_GAIN": 8.0,
+      "MOTOR_RATE_LIMIT": 10.0,
+      "FOOD_CHECK_EVERY": 4,
+      "HUNGER_LIMIT": 0.99,
+      "NAN_CHECK_EVERY": 4
+    }
+  },
+  "world_config": {
+    "width": 2400.0,
+    "height": 1500.0,
+    "biomes": [
+      {
+        "name": "Control_TL",
+        "drag_tangent": 0.01625,
+        "drag_ratio": 27.69230769230769,
+        "food": {
+          "name": "control_food",
+          "energy": 31.946341463414633,
+          "regrow_time": 27.75,
+          "radius": 10.0,
+          "color": [
+            120,
+            120,
+            120
+          ]
+        },
+        "food_per_megapixel": 102.5,
+        "tint": [
+          226,
+          226,
+          226
+        ],
+        "drag_quadratic": 0.0
+      },
+      {
+        "name": "Control_TR",
+        "drag_tangent": 0.01625,
+        "drag_ratio": 27.69230769230769,
+        "food": {
+          "name": "control_food",
+          "energy": 31.946341463414633,
+          "regrow_time": 27.75,
+          "radius": 10.0,
+          "color": [
+            120,
+            120,
+            120
+          ]
+        },
+        "food_per_megapixel": 102.5,
+        "tint": [
+          226,
+          226,
+          226
+        ],
+        "drag_quadratic": 0.0
+      },
+      {
+        "name": "Control_BL",
+        "drag_tangent": 0.01625,
+        "drag_ratio": 27.69230769230769,
+        "food": {
+          "name": "control_food",
+          "energy": 31.946341463414633,
+          "regrow_time": 27.75,
+          "radius": 10.0,
+          "color": [
+            120,
+            120,
+            120
+          ]
+        },
+        "food_per_megapixel": 102.5,
+        "tint": [
+          226,
+          226,
+          226
+        ],
+        "drag_quadratic": 0.0
+      },
+      {
+        "name": "Control_BR",
+        "drag_tangent": 0.01625,
+        "drag_ratio": 27.69230769230769,
+        "food": {
+          "name": "control_food",
+          "energy": 31.946341463414633,
+          "regrow_time": 27.75,
+          "radius": 10.0,
+          "color": [
+            120,
+            120,
+            120
+          ]
+        },
+        "food_per_megapixel": 102.5,
+        "tint": [
+          226,
+          226,
+          226
+        ],
+        "drag_quadratic": 0.0
+      }
+    ],
+    "energy": {
+      "capacity_per_mass": 20.0,
+      "initial_fraction": 1.0,
+      "basal_per_mass": 0.3,
+      "actuation_coeff": 3e-06
+    }
+  },
+  "ecosystem_config": {
+    "founders": 40,
+    "max_population": 120,
+    "max_age": 400.0,
+    "corpse_time": 6.0,
+    "maturity_age": 15.0,
+    "reproduction_interval": 0.5,
+    "energy_threshold": 0.65,
+    "reserve_fraction": 0.25,
+    "cooldown": 20.0,
+    "birth_energy_fraction": 0.5,
+    "birth_overhead": 0.25,
+    "spawn_distance": [
+      30.0,
+      80.0
+    ],
+    "mutation_rate": 0.09,
+    "mutation_sigma": 0.15,
+    "reset_rate": 0.013,
+    "snapshot_interval": 5.0
+  },
+  "control_derivation": {
+    "base_biomes": [
+      "Pond",
+      "Meadow",
+      "Mud",
+      "Ice"
+    ],
+    "control_biomes": [
+      "Control_TL",
+      "Control_TR",
+      "Control_BL",
+      "Control_BR"
+    ],
+    "weights": {
+      "Pond": 0.25,
+      "Meadow": 0.25,
+      "Mud": 0.25,
+      "Ice": 0.25
+    },
+    "weight_method": "biome area / total area (from biome_rect geometry)",
+    "parameters": {
+      "food_per_megapixel": {
+        "method": "area-weighted mean",
+        "inputs": {
+          "Pond": 120.0,
+          "Meadow": 100.0,
+          "Mud": 110.0,
+          "Ice": 80.0
+        },
+        "result": 102.5
+      },
+      "regrow_time": {
+        "method": "area-weighted mean",
+        "inputs": {
+          "Pond": 6.0,
+          "Meadow": 30.0,
+          "Mud": 15.0,
+          "Ice": 60.0
+        },
+        "result": 27.75
+      },
+      "supply_rate": {
+        "method": "area-weighted mean of density*energy/regrow (energy per Mpx per s)",
+        "inputs": {
+          "Pond": 160.0,
+          "Meadow": 100.0,
+          "Mud": 132.0,
+          "Ice": 80.0
+        },
+        "result": 118.0
+      },
+      "food_energy": {
+        "method": "supply_rate * regrow_time / food_per_megapixel (matches energy supply rate); inputs shown are the base energies for reference",
+        "inputs": {
+          "Pond": 8.0,
+          "Meadow": 30.0,
+          "Mud": 18.0,
+          "Ice": 60.0
+        },
+        "result": 31.946341463414633
+      },
+      "food_radius": {
+        "method": "area-weighted mean",
+        "inputs": {
+          "Pond": 9.0,
+          "Meadow": 10.0,
+          "Mud": 10.0,
+          "Ice": 11.0
+        },
+        "result": 10.0
+      },
+      "drag_tangent": {
+        "method": "area-weighted mean of drag_tangent",
+        "inputs": {
+          "Pond": 0.01,
+          "Meadow": 0.01,
+          "Mud": 0.04,
+          "Ice": 0.005
+        },
+        "result": 0.01625
+      },
+      "drag_normal": {
+        "method": "area-weighted mean of drag_tangent*drag_ratio",
+        "inputs": {
+          "Pond": 0.15,
+          "Meadow": 0.3,
+          "Mud": 1.2,
+          "Ice": 0.15
+        },
+        "result": 0.44999999999999996
+      },
+      "drag_ratio": {
+        "method": "drag_normal / drag_tangent",
+        "inputs": {
+          "drag_normal": 0.44999999999999996,
+          "drag_tangent": 0.01625
+        },
+        "result": 27.69230769230769
+      },
+      "drag_quadratic": {
+        "method": "area-weighted mean",
+        "inputs": {
+          "Pond": 0.0,
+          "Meadow": 0.0,
+          "Mud": 0.0,
+          "Ice": 0.0
+        },
+        "result": 0.0
+      }
+    },
+    "supply_rate_check": {
+      "nominal_base": 118.0,
+      "nominal_control": 118.0,
+      "realised_base_rounded_counts": 118.0,
+      "realised_control_rounded_counts": 117.68021680216802
+    },
+    "food_item_counts": {
+      "base": {
+        "Pond": 108,
+        "Meadow": 90,
+        "Mud": 99,
+        "Ice": 72
+      },
+      "base_total": 369,
+      "control": {
+        "Control_TL": 92,
+        "Control_TR": 92,
+        "Control_BL": 92,
+        "Control_BR": 92
+      },
+      "control_total": 368
+    }
+  },
+  "snapshot_interval": 5.0
+}

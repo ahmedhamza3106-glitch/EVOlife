@@ -1,5 +1,5 @@
 # BRIEF-001: Control vs heterogeneous world (first scientific experiment)
-Status: in-progress
+Status: done
 
 ## Goal & Hypothesis
 Question: do environments that differ in drag and food regrowth (4-biome world) lead to different evolved body-plan distributions than a homogeneous control world with the same overall resources, with NO fitness function?
@@ -26,3 +26,7 @@ Runner: foreground batch, one run after another, resumable (skip finished seed/c
 - Determinism check: running the same seed/condition twice must give identical CSVs.
 - Runtime: estimate total time for 20 runs and report before launching the full batch.
 - Local adaptation (common-garden / reciprocal transplant) is NOT part of this brief; it is a later experiment.
+
+## Result (2026-12-09)
+Batch run on a Linux cloud machine, 20/20 complete. No primary outcome significant at the Bonferroni threshold.
+See `results/BRIEF-001/SUMMARY.md`.

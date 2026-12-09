@@ -54,7 +54,10 @@ CONDITIONS: Tuple[str, str] = ("HET", "CTRL")
 WINDOW_FRACTION: float = 0.8          # window = time >= 0.8 * duration (last 20% of the run)
 BOOTSTRAP_RESAMPLES: int = 10000      # bootstrap resamples for the Cliff's delta CI
 BOOTSTRAP_SEED: int = 20261209        # fixed RNG seed for the bootstrap (reproducible CI)
-ALPHA: float = 0.05                   # significance level used in the plain-language statements
+ALPHA: float = 0.05                   # family-wise significance level
+N_PRIMARY: int = 3                    # number of pre-registered primary outcomes
+PRIMARY_ALPHA: float = ALPHA / N_PRIMARY   # Bonferroni threshold (0.0167), the OFFICIAL criterion for
+                                           # primary outcomes (decided by the user before seeing data)
 MAX_EXACT_PAIRS: int = 20             # 2^20 patterns is the most we enumerate exactly
 DEFAULT_OUT: Path = ROOT / "data" / "experiments" / "BRIEF-001"
 
@@ -369,8 +372,8 @@ def analyse(out_root: Path) -> Path:
     lines: List[str] = ["# BRIEF-001 results: HET vs CTRL", ""]
     lines.append("Statistical unit = seed (one run). Window = last 20% of the planned duration "
                  f"(time >= {WINDOW_FRACTION} x duration); each living snapshot in the window weighted equally.")
-    lines.append(f"Significance level for plain statements: alpha = {ALPHA} (raw p-values; three primary outcomes, "
-                 f"so a Bonferroni threshold of {ALPHA / 3:.4f} is shown for reference only).")
+    lines.append(f"Official criterion for the {N_PRIMARY} primary outcomes: Bonferroni-corrected alpha = "
+                 f"{ALPHA} / {N_PRIMARY} = {PRIMARY_ALPHA:.4f}. Raw p-values are reported as they are.")
     lines.append("")
     commits = sorted({str(c) for c in summary.get("git_commit", pd.Series(dtype=str)).dropna()})
     dirty = bool(summary.get("git_dirty", pd.Series(dtype=bool)).fillna(False).astype(bool).any())
@@ -417,7 +420,7 @@ def analyse(out_root: Path) -> Path:
         lines.append(f"- sign-flip p = {_fmt(res['p_sign_flip'], 4)}")
         lines.append(f"- Cliff's delta = {_fmt(res['cliffs_delta'])} "
                      f"(95% CI {_fmt(res['ci_low'])} .. {_fmt(res['ci_high'])})")
-        lines.append(_plain_statement(title, res["p_sign_flip"], res["n_pairs"]))
+        lines.append(_plain_statement(title, res["p_sign_flip"], res["n_pairs"], PRIMARY_ALPHA))
         lines.append("")
 
     seeds, h, c = paired_arrays(summary, SHARE_COLUMNS)
@@ -430,7 +433,7 @@ def analyse(out_root: Path) -> Path:
         lines.append("- mean shares HET:  " + ", ".join(f"{k} {v:.3f}" for k, v in zip(CLASS_KEYS, h.mean(axis=0))))
         lines.append("- mean shares CTRL: " + ", ".join(f"{k} {v:.3f}" for k, v in zip(CLASS_KEYS, c.mean(axis=0))))
     lines.append(f"- distance = {_fmt(dist, 4)}, permutation p = {_fmt(p_vec, 4)}")
-    lines.append(_plain_statement("Class-share vector", p_vec, len(seeds)))
+    lines.append(_plain_statement("Class-share vector", p_vec, len(seeds), PRIMARY_ALPHA))
     lines.append("")
 
     lines.append("## EXPLORATORY — not pre-registered")
@@ -463,14 +466,14 @@ def analyse(out_root: Path) -> Path:
     return path
 
 
-def _plain_statement(title: str, p: float, n: int) -> str:
+def _plain_statement(title: str, p: float, n: int, alpha: float = ALPHA) -> str:
     if n == 0 or not np.isfinite(p):
         return f"- Plain statement: {title}: no test possible (no complete pairs)."
-    if p < ALPHA:
-        return (f"- Plain statement: {title}: difference between HET and CTRL at alpha {ALPHA} "
+    if p < alpha:
+        return (f"- Plain statement: {title}: difference between HET and CTRL at alpha {alpha:.4f} "
                 f"(p = {p:.4f}, n = {n} seed pairs). One experiment, not yet replicated.")
     return (f"- Plain statement: {title}: NO statistically significant difference between HET and CTRL was found "
-            f"(p = {p:.4f}, n = {n} seed pairs). This is a null result, not proof of no effect.")
+            f"at alpha {alpha:.4f} (p = {p:.4f}, n = {n} seed pairs). This is a null result, not proof of no effect.")
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
