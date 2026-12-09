@@ -4,6 +4,7 @@ Reads every ``<RUN>_seedNN/`` folder written by brief002_runner.py and reports, 
 condition, over the LAST 20% of each run (the BRIEF-002 primary window):
   * single_segment_share  (primary outcome of Step B; here only descriptive)
   * mean_path_length      (mean path length of living creatures, px)
+  * mean_net_displacement (mean straight-line distance from birth place of living creatures, px)
   * mean_limb_count, population, extinction time
 
 With only 3 seeds this is a pilot to choose parameters, NOT a result. No p-values are computed.
@@ -26,7 +27,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import pandas as pd  # noqa: E402
 
 LAST_FRACTION: float = 0.2      # final window used by BRIEF-002 (last 20% of the run)
-MEASURES = ("single_segment_share", "mean_path_length", "mean_limb_count", "population")
+MEASURES = ("single_segment_share", "mean_path_length", "mean_net_displacement", "mean_limb_count", "population")
 
 
 def load_runs(root: Path) -> List[dict]:
