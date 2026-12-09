@@ -28,7 +28,9 @@ def test_experiment_ui_lifecycle_with_temp_archive(tmp_path):
         viewer._capture_active_experiment(force=False)
     after = len(exp.history_data)
     assert after > before, "the runtime snapshot should be captured during simulation"
-    assert exp.history_data[-1]["time"] == viewer.eco.time
+    # The viewer captures the latest eco.history frame, which is only appended
+    # on the ecosystem's snapshot cadence, not on every physics step.
+    assert exp.history_data[-1]["time"] == viewer.eco.history[-1]["time"]
 
     viewer.add_observation("First note", "General")
     viewer.add_observation("Second note", "Result")
