@@ -106,6 +106,78 @@ def trait_levels(vector: np.ndarray) -> List[float]:
 
 
 # --------------------------------------------------------------------------- #
+# 2b. Population measurements for experiments (BRIEF-001)
+#
+# Pure functions on plain data (lists of numbers / strings). They only DESCRIBE a population;
+# nothing here is ever read by the simulation, so they cannot act as a fitness function.
+# Every function returns NaN values for an empty population (nothing to measure).
+# --------------------------------------------------------------------------- #
+
+
+def trait_z_means(trait_vectors: Sequence[np.ndarray]) -> Dict[str, float]:
+    """Mean z-score of each trait over a population.
+
+    ``trait_vectors`` are RAW trait vectors from ``trait_vector`` (as stored in LifeRecord.traits);
+    each is converted with ``trait_z`` (fixed random-genome baseline) and then averaged.
+    Returns {"z_limbs": ..., "z_size": ..., ...}.
+    """
+    if len(trait_vectors) == 0:
+        return {f"z_{name}": float("nan") for name in TRAIT_NAMES}
+    z = np.array([trait_z(np.asarray(v, dtype=float)) for v in trait_vectors])
+    if z.ndim != 2 or z.shape[1] != len(TRAIT_NAMES):
+        raise ValueError(f"trait vectors must have {len(TRAIT_NAMES)} entries each, got shape {z.shape}")
+    means = z.mean(axis=0)
+    return {f"z_{name}": float(m) for name, m in zip(TRAIT_NAMES, means)}
+
+
+def class_shares(trait_classes: Sequence[str]) -> Dict[str, float]:
+    """Fraction (0..1) of the population in each of the six classes of ``CLASSES``.
+
+    Returns {"share_limbs": ..., ..., "share_generalist": ...}; the shares sum to 1.
+    Unknown class names raise ValueError (they would silently break the sum).
+    """
+    n = len(trait_classes)
+    if n == 0:
+        return {f"share_{key}": float("nan") for key in CLASSES}
+    counts = {key: 0 for key in CLASSES}
+    for key in trait_classes:
+        if key not in counts:
+            raise ValueError(f"unknown trait class {key!r}; expected one of {list(CLASSES)}")
+        counts[key] += 1
+    return {f"share_{key}": counts[key] / n for key in CLASSES}
+
+
+def single_segment_share(segment_counts: Sequence[int]) -> float:
+    """Fraction (0..1) of bodies made of the torso only (segment count 1 = no limbs)."""
+    if len(segment_counts) == 0:
+        return float("nan")
+    return float(sum(1 for n in segment_counts if n == 1) / len(segment_counts))
+
+
+def mean_limb_count(segment_counts: Sequence[int]) -> float:
+    """Mean number of limbs (segments minus the torso) over a population."""
+    if len(segment_counts) == 0:
+        return float("nan")
+    return float(np.mean([n - 1 for n in segment_counts]))
+
+
+def population_measures(trait_vectors: Sequence[np.ndarray], trait_classes: Sequence[str],
+                        segment_counts: Sequence[int]) -> Dict[str, float]:
+    """All BRIEF-001 population measures in one flat dict (column name -> value).
+
+    The three sequences must describe the same creatures in the same order.
+    """
+    if not (len(trait_vectors) == len(trait_classes) == len(segment_counts)):
+        raise ValueError("trait_vectors, trait_classes and segment_counts must have the same length")
+    return {
+        **trait_z_means(trait_vectors),
+        **class_shares(trait_classes),
+        "single_segment_share": single_segment_share(segment_counts),
+        "mean_limb_count": mean_limb_count(segment_counts),
+    }
+
+
+# --------------------------------------------------------------------------- #
 # 3. Scorecard: several kinds of success, side by side
 # --------------------------------------------------------------------------- #
 

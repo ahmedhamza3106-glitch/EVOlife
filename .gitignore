@@ -11,3 +11,9 @@ experiments_runtime_check/
 tmp_experiment_check/
 .pytest_cache/
 .claude/settings.local.json
+
+# Benchmark outputs (regenerable)
+data/benchmarks/
+
+# Experiment outputs (regenerable from code + seeds)
+data/experiments/

@@ -27,6 +27,13 @@ from creature import Creature, estimate_mass
 from engine import Engine, WorldConfig
 from genome import (DEFAULT_MUTATION_RATE, DEFAULT_MUTATION_SIGMA, DEFAULT_RESET_RATE, Genome)
 
+# How often (in physics steps) every creature is checked for NaN/inf physics state (dimensionless).
+# Reason: the check reads 4 pymunk properties per body and cost ~15% of a physics step when done every
+# step. Checking every 4th step (1/30 s) is safe because creatures cannot touch each other and the
+# engine's food lookup skips non-finite positions; the check is ALSO forced right before every
+# reproduction check and snapshot, so a broken creature never reaches reproduction or the logs.
+NAN_CHECK_EVERY: int = 4
+
 
 @dataclass(frozen=True)
 class EcosystemConfig:
@@ -100,8 +107,11 @@ class Ecosystem:
         self._next_id = 1
         self._next_check = self.cfg.reproduction_interval
         self._next_snapshot = 0.0
-        self.counters = {"births": 0, "deaths_starvation": 0, "deaths_old_age": 0}
+        self._step_count = 0   # physics steps taken by this ecosystem (schedules the NaN check)
+        self.counters = {"births": 0, "deaths_starvation": 0, "deaths_old_age": 0,
+                         "deaths_numerical_error": 0}
         self.history: List[dict] = []
+        self.numerical_events: List[dict] = []   # NaN/inf removals (see _remove_numerically_invalid)
         self.time = 0.0
 
         for _ in range(self.cfg.founders):
@@ -150,6 +160,10 @@ class Ecosystem:
     def step(self) -> None:
         self.engine.step()
         self.time = self.engine.time
+        self._step_count += 1
+        if (self._step_count % NAN_CHECK_EVERY == 0 or self.time >= self._next_check
+                or self.time >= self._next_snapshot):
+            self._remove_numerically_invalid()
         self._handle_deaths()
         if self.time >= self._next_check:
             self._next_check += self.cfg.reproduction_interval
@@ -164,6 +178,28 @@ class Ecosystem:
             self.step()
 
     # -- death ------------------------------------------------------------------ #
+
+    def _remove_numerically_invalid(self) -> None:
+        """Remove every creature whose physics state became NaN/inf (a numerical failure, not biology).
+
+        * A creature whose death is not yet recorded (alive, or starved during this very step) gets
+          death cause "numerical_error" and is counted in ``counters["deaths_numerical_error"]``.
+        * A lingering corpse (death already recorded as starvation) is removed without being counted
+          twice; it is only listed in ``numerical_events``.
+        Every case is appended to ``numerical_events`` as a dict (time, id, kind).
+        This uses no random numbers, so runs without NaN are bit-for-bit unchanged.
+        """
+        for creature in list(self.creatures.values()):
+            if creature.is_numerically_valid():
+                continue
+            rec = self.records[creature.id]
+            if rec.death_time is None:
+                self._record_death(creature, "numerical_error")
+                kind = "alive" if creature.alive else "just_starved"
+            else:
+                kind = "corpse"
+            self.numerical_events.append({"time": self.time, "id": creature.id, "kind": kind})
+            self._remove(creature)
 
     def _handle_deaths(self) -> None:
         for creature in list(self.creatures.values()):
@@ -181,7 +217,11 @@ class Ecosystem:
     def _record_death(self, creature: Creature, cause: str) -> None:
         rec = self.records[creature.id]
         rec.death_time, rec.death_cause = self.time, cause
-        rec.death_biome = self.engine.biome_at(*creature.position).name
+        x, y = creature.position
+        if math.isfinite(x) and math.isfinite(y):
+            rec.death_biome = self.engine.biome_at(x, y).name
+        else:
+            rec.death_biome = "unknown"   # position destroyed by a numerical failure
         rec.energy_gained, rec.energy_spent = creature.energy_gained, creature.energy_spent
         rec.path_length, rec.diet = creature.path_length, dict(creature.diet)
         rec.net_displacement = creature.net_displacement

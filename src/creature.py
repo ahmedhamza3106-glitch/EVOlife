@@ -10,7 +10,11 @@ genome.py decides WHAT the body is (numbers). This file BUILDS it inside the phy
   * the controller   -> one oscillator per muscle that says where to swing, and when.
                         (In real animals a network of neurons in the spinal cord does this
                         job: a "central pattern generator".)
-  * the medium       -> a sticky fluid with DIRECTIONAL drag (see ``_make_drag``).
+  * the medium       -> a sticky fluid with DIRECTIONAL drag (see ``_make_drag``):
+                        a linear (viscous, honey-like) part along and across each segment,
+                        plus an OPTIONAL quadratic (inertial, water-like) part across it that
+                        is evaluated at several points along the segment, so a fast-moving
+                        limb tip pushes harder than its base (the paddle effect).
   * the metabolism   -> an energy store that is drained by living and by using muscles.
 
 Viewed from above there is no gravity and no floor. So how can a body move at all?
@@ -37,9 +41,15 @@ MOTOR_GAIN: float = 8.0          # how hard a muscle reacts to "I'm not where I 
 MOTOR_RATE_LIMIT: float = 10.0   # fastest allowed joint speed (radians per second)
 MOVEMENT_THRESHOLD: float = 1.0  # px/s below this is treated as effectively stationary
 
+# Number of points along a segment where the quadratic drag is evaluated (dimensionless).
+# Reason: when a limb rotates, its tip moves faster than its base, and quadratic drag grows with
+# the square of the local speed, so the drag must be sampled along the length, not only at the centre.
+QUAD_DRAG_SAMPLES: int = 5
+
 # A "medium" answers: at world position (x, y), how strong is the drag?
-# It returns (c_tangent, c_normal): drag along the body, and drag sideways.
-Medium = Callable[[float, float], Tuple[float, float]]
+# It returns (c_tangent, c_normal, c_quadratic): linear drag along the body, linear drag sideways,
+# and quadratic sideways drag (0 = purely viscous medium, the quadratic term is then skipped).
+Medium = Callable[[float, float], Tuple[float, float, float]]
 
 
 # --------------------------------------------------------------------------- #
@@ -81,6 +91,48 @@ def estimate_mass(genome: Genome) -> float:
     return sum(s.length * s.width for s in genome.decode()) * SEGMENT_DENSITY
 
 
+def quadratic_sample_points(length: float, samples: int = QUAD_DRAG_SAMPLES) -> Tuple[float, ...]:
+    """Positions (body frame, along the segment's length axis) where quadratic drag is evaluated.
+
+    The segment is cut into ``samples`` equal pieces and each piece is represented by its midpoint:
+    x_i = ((i + 0.5) / N - 0.5) * L, which runs symmetrically from near -L/2 to near +L/2.
+    """
+    if samples < 1:
+        raise ValueError(f"samples must be >= 1, got {samples}")
+    return tuple(((i + 0.5) / samples - 0.5) * length for i in range(samples))
+
+
+def quadratic_normal_drag(v_n: float, omega: float, c_q: float, points: Tuple[float, ...], ds: float,
+                          mass: float, moment: float, dt: float) -> Tuple[float, float]:
+    """Apply quadratic (inertial) sideways drag to one segment for one step; return (v_n, omega).
+
+    The point of the segment at distance x along its axis moves sideways with speed
+    u = v_n + omega * x (v_n = sideways speed of the centre, omega = spin; in pymunk a positive
+    omega moves the +x end towards the segment's left normal, the same direction as v_n).
+    Each sample piece feels a force -c_q * |u| * u * ds. Using the lagged factor
+    k_i = c_q * |u_i| * ds (>= 0) the force is linear in q = (v_n, omega):
+
+        F = -D q,   D = sum_i k_i * [[1, x_i], [x_i, x_i^2]]
+
+    and the step is taken IMPLICITLY: (M + dt*D) q_new = M q with M = diag(mass, moment).
+    D is positive semi-definite, so this can only remove kinetic energy, for any dt (stable).
+    The 2x2 system is solved by hand (no numpy) because this runs for every segment, every step.
+    """
+    s0 = s1 = s2 = 0.0
+    for x in points:
+        k = c_q * abs(v_n + omega * x) * ds
+        s0 += k
+        s1 += k * x
+        s2 += k * x * x
+    a11 = mass + dt * s0
+    a12 = dt * s1
+    a22 = moment + dt * s2
+    b1 = mass * v_n
+    b2 = moment * omega
+    det = a11 * a22 - a12 * a12   # > 0: mass*moment > 0 and D is a sum of PSD matrices
+    return (b1 * a22 - a12 * b2) / det, (a11 * b2 - a12 * b1) / det
+
+
 def _make_drag(length: float, mass: float, moment: float, medium: Medium):
     """Build the function pymunk calls every step to update one segment's velocity.
 
@@ -89,13 +141,20 @@ def _make_drag(length: float, mass: float, moment: float, medium: Medium):
     DIFFERENT coefficient for motion along the segment (c_t) and across it (c_n).
     Dividing by the mass gives a rate at which each velocity component fades; an
     exponential fade is stable for any time step.
+
+    If the medium also has quadratic drag (c_q > 0), it is applied afterwards (operator
+    splitting) by ``quadratic_normal_drag``, only to the sideways motion and the spin.
+    Sliding along the segment (skin friction) stays purely linear. With c_q == 0 that
+    branch is skipped entirely, so results are bit-for-bit the same as before.
     """
     k_lin = length / mass                    # drag per unit mass for a segment of this length
     k_rot = (length ** 3 / 12.0) / moment    # same idea for spinning
+    points = quadratic_sample_points(length) # sample positions along the length axis (body x-axis)
+    ds = length / QUAD_DRAG_SAMPLES          # length represented by each sample point
 
     def velocity_func(body: pymunk.Body, gravity, damping, dt):
         pymunk.Body.update_velocity(body, gravity, damping, dt)  # pymunk's normal update (no gravity here)
-        c_t, c_n = medium(body.position.x, body.position.y)      # the local fluid
+        c_t, c_n, c_q = medium(body.position.x, body.position.y) # the local fluid
         ux, uy = body.rotation_vector                            # unit vector along the segment
         vx, vy = body.velocity
         v_along = vx * ux + vy * uy                              # speed along the segment
@@ -104,6 +163,11 @@ def _make_drag(length: float, mass: float, moment: float, medium: Medium):
         v_across *= math.exp(-c_n * k_lin * dt)
         body.velocity = (v_along * ux - v_across * uy, v_along * uy + v_across * ux)
         body.angular_velocity *= math.exp(-c_n * k_rot * dt)
+        if c_q > 0.0:                                            # water-like inertial drag (optional)
+            v_across, omega = quadratic_normal_drag(v_across, body.angular_velocity, c_q, points, ds,
+                                                    mass, moment, dt)
+            body.velocity = (v_along * ux - v_across * uy, v_along * uy + v_across * ux)
+            body.angular_velocity = omega
 
     return velocity_func
 
@@ -319,6 +383,22 @@ class Creature:
         self.energy = min(amount, self.energy_capacity)
 
     # -- observation --------------------------------------------------------- #
+
+    def is_numerically_valid(self) -> bool:
+        """True if every body's position, velocity, angle and spin are finite numbers.
+
+        Physics can occasionally blow up (NaN / inf). Such a creature must be removed before it
+        poisons the rest of the simulation. This is only a check: it changes nothing and uses no RNG.
+        """
+        # Speed trick: NaN and inf survive addition (inf + -inf = NaN), so ONE isfinite() on the sum
+        # of the six numbers detects any bad value. (A false alarm would need finite values near
+        # 1e308, far beyond anything physical here.)
+        total = 0.0
+        for b in self.bodies:
+            px, py = b.position
+            vx, vy = b.velocity
+            total += px + py + vx + vy + b.angle + b.angular_velocity
+        return math.isfinite(total)
 
     @property
     def position(self) -> Tuple[float, float]:

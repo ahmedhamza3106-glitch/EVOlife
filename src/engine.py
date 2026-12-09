@@ -4,7 +4,8 @@ The arena is a rectangle split into four BIOMES (a 2x2 grid). Each biome differs
 and these differences are the "rewards" the environment offers:
 
   1. the MEDIUM: how sticky it is and how strongly it favours sliding along a body
-     (this decides how well different body plans can move there);
+     (this decides how well different body plans can move there), plus an optional
+     water-like quadratic drag (``drag_quadratic``, 0 = off) that lets paddling limbs push;
   2. the FOOD: what kind of food grows there, how much energy it gives, how densely it is
      scattered and how fast it grows back.
 
@@ -17,7 +18,8 @@ physics is only stable and repeatable when time advances in equal, small slices.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import math
+from dataclasses import dataclass, field, replace
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
@@ -53,6 +55,13 @@ class BiomeConfig:
     food: FoodType
     food_per_megapixel: float   # food items per million px^2
     tint: Tuple[int, int, int]  # background colour in the viewer
+    # Quadratic (inertial, water-like) drag. Units: force per unit segment length per (px/s)^2,
+    # applied only to motion ACROSS a segment, evaluated at several points along it (so a fast
+    # limb tip pushes harder than its base). 0 disables it (purely viscous, honey-like medium).
+    # Reason: with purely linear drag, reciprocal one-hinge strokes give no net motion (scallop
+    # theorem); inertial drag lets limb strokes produce net thrust. Kept LAST so positional
+    # constructors keep working.
+    drag_quadratic: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -84,6 +93,214 @@ def default_world() -> WorldConfig:
                         80.0, (226, 232, 246)),
         )
     )
+
+
+def with_quadratic_drag(world: WorldConfig, c_q: float) -> WorldConfig:
+    """Return a NEW world whose biomes all use the same quadratic drag ``c_q``.
+
+    The same value is used everywhere on purpose, so that experiments vary one thing at a time.
+    The original ``world`` is not modified (configs are frozen dataclasses).
+    """
+    c_q = float(c_q)
+    if not math.isfinite(c_q) or c_q < 0.0:
+        raise ValueError(f"drag_quadratic must be a finite number >= 0, got {c_q!r}")
+    return replace(world, biomes=tuple(replace(b, drag_quadratic=c_q) for b in world.biomes))
+
+
+# --------------------------------------------------------------------------- #
+# Geometry helpers (shared by the Engine and by config-level calculations)
+# --------------------------------------------------------------------------- #
+
+
+def biome_rect_for(width: float, height: float, index: int) -> Tuple[float, float, float, float]:
+    """(x0, y0, x1, y1) of biome ``index`` in a ``width`` x ``height`` arena split 2x2.
+
+    Index = row * 2 + column, so 0 = top-left, 1 = top-right, 2 = bottom-left, 3 = bottom-right
+    (y grows downwards on screen). Used by ``Engine.biome_rect`` and by ``control_world``.
+    """
+    if not 0 <= index < 4:
+        raise ValueError(f"biome index must be 0..3, got {index}")
+    col, row = index % 2, index // 2
+    w, h = width / 2, height / 2
+    return col * w, row * h, (col + 1) * w, (row + 1) * h
+
+
+def food_item_counts(world: WorldConfig) -> Dict[str, int]:
+    """Number of food items each biome will get (same rounding rule as ``Engine._build_food``).
+
+    Returns {biome name: count}. Pure function of the config: no engine or RNG needed.
+    """
+    counts: Dict[str, int] = {}
+    for index, biome in enumerate(world.biomes):
+        x0, y0, x1, y1 = biome_rect_for(world.width, world.height, index)
+        area_mpx = (x1 - x0) * (y1 - y0) / 1.0e6
+        counts[biome.name] = int(round(biome.food_per_megapixel * area_mpx))
+    return counts
+
+
+# --------------------------------------------------------------------------- #
+# The homogeneous CONTROL world (BRIEF-001)
+# --------------------------------------------------------------------------- #
+
+# Names of the four identical control quadrants, in biome_index order (0=TL, 1=TR, 2=BL, 3=BR).
+# Reason: the names must be unique, otherwise the per-biome columns (pop_<name>) of the
+# history snapshot would overwrite each other.
+CONTROL_BIOME_NAMES: Tuple[str, str, str, str] = ("Control_TL", "Control_TR", "Control_BL", "Control_BR")
+CONTROL_FOOD_NAME: str = "control_food"
+CONTROL_FOOD_COLOR: Tuple[int, int, int] = (120, 120, 120)   # neutral grey: carries no biome meaning
+CONTROL_TINT: Tuple[int, int, int] = (226, 226, 226)         # neutral light grey background
+
+
+def _validated_biomes(base: WorldConfig) -> Tuple[BiomeConfig, ...]:
+    """Check that ``base`` can be averaged; raise ValueError with a clear message otherwise."""
+    if not base.biomes:
+        raise ValueError("control_world: the base world has no biomes to average")
+    if len(base.biomes) != 4:
+        raise ValueError(f"control_world: expected 4 biomes (2x2 grid), got {len(base.biomes)}")
+    for b in base.biomes:
+        checks = {
+            "food_per_megapixel": b.food_per_megapixel,
+            "food.regrow_time": b.food.regrow_time,
+            "food.energy": b.food.energy,
+            "food.radius": b.food.radius,
+            "drag_tangent": b.drag_tangent,
+            "drag_ratio": b.drag_ratio,
+        }
+        for key, value in checks.items():
+            if not math.isfinite(value) or value <= 0.0:
+                raise ValueError(f"control_world: biome {b.name!r} has non-positive or non-finite {key}={value!r}")
+        if not math.isfinite(b.drag_quadratic) or b.drag_quadratic < 0.0:
+            raise ValueError(f"control_world: biome {b.name!r} has invalid drag_quadratic={b.drag_quadratic!r}")
+    return base.biomes
+
+
+def control_world_derivation(base: Optional[WorldConfig] = None) -> dict:
+    """How every parameter of the control world is derived from ``base`` (for run metadata).
+
+    Weights are the biome AREAS (computed from the 2x2 geometry, so unequal quadrants would also
+    be handled). Rules:
+
+      * food_per_megapixel = area-weighted mean density
+      * regrow_time        = area-weighted mean regrow time
+      * energy per item    = chosen so the ENERGY SUPPLY RATE matches the base world:
+            R_b = density_b * energy_b / regrow_b  (energy per Mpx per second when all is eaten)
+            R   = area-weighted mean of R_b
+            energy = R * regrow_time / food_per_megapixel
+        (arithmetic means of each parameter separately would make the control ~9% poorer)
+      * radius             = area-weighted mean
+      * drag_tangent c_t   = area-weighted mean of drag_tangent
+      * normal drag  c_n   = area-weighted mean of (drag_tangent * drag_ratio); drag_ratio = c_n / c_t
+      * drag_quadratic     = area-weighted mean
+
+    Returns a JSON-serialisable dict: {"weights", "parameters": {name: {method, inputs, result}},
+    "supply_rate_check", "food_item_counts"}.
+    """
+    base = base or default_world()
+    biomes = _validated_biomes(base)
+    areas = []
+    for index in range(len(biomes)):
+        x0, y0, x1, y1 = biome_rect_for(base.width, base.height, index)
+        areas.append((x1 - x0) * (y1 - y0))
+    total_area = sum(areas)
+    if total_area <= 0.0:
+        raise ValueError("control_world: total biome area must be positive")
+    weights = [a / total_area for a in areas]
+    names = [b.name for b in biomes]
+
+    def wmean(values: List[float]) -> float:
+        return float(sum(w * v for w, v in zip(weights, values)))
+
+    def entry(method: str, values: List[float], result: float) -> dict:
+        return {"method": method, "inputs": dict(zip(names, values)), "result": result}
+
+    density_in = [b.food_per_megapixel for b in biomes]
+    regrow_in = [b.food.regrow_time for b in biomes]
+    energy_in = [b.food.energy for b in biomes]
+    radius_in = [b.food.radius for b in biomes]
+    supply_in = [d * e / r for d, e, r in zip(density_in, energy_in, regrow_in)]
+    ct_in = [b.drag_tangent for b in biomes]
+    cn_in = [b.drag_tangent * b.drag_ratio for b in biomes]
+    cq_in = [b.drag_quadratic for b in biomes]
+
+    density = wmean(density_in)
+    regrow = wmean(regrow_in)
+    supply = wmean(supply_in)
+    energy = supply * regrow / density
+    radius = wmean(radius_in)
+    c_t = wmean(ct_in)
+    c_n = wmean(cn_in)
+    ratio = c_n / c_t
+    c_q = wmean(cq_in)
+
+    parameters = {
+        "food_per_megapixel": entry("area-weighted mean", density_in, density),
+        "regrow_time": entry("area-weighted mean", regrow_in, regrow),
+        "supply_rate": entry("area-weighted mean of density*energy/regrow (energy per Mpx per s)",
+                             supply_in, supply),
+        "food_energy": entry("supply_rate * regrow_time / food_per_megapixel (matches energy supply rate); "
+                             "inputs shown are the base energies for reference", energy_in, energy),
+        "food_radius": entry("area-weighted mean", radius_in, radius),
+        "drag_tangent": entry("area-weighted mean of drag_tangent", ct_in, c_t),
+        "drag_normal": entry("area-weighted mean of drag_tangent*drag_ratio", cn_in, c_n),
+        "drag_ratio": {"method": "drag_normal / drag_tangent", "inputs": {"drag_normal": c_n, "drag_tangent": c_t},
+                       "result": ratio},
+        "drag_quadratic": entry("area-weighted mean", cq_in, c_q),
+    }
+
+    control = _build_control(base, density, regrow, energy, radius, c_t, ratio, c_q)
+    base_counts = food_item_counts(base)
+    ctrl_counts = food_item_counts(control)
+
+    def realised_rate(world: WorldConfig, counts: Dict[str, int]) -> float:
+        """Supply rate using the ROUNDED item counts (energy per Mpx per s, whole arena)."""
+        area_mpx = world.width * world.height / 1.0e6
+        return sum(counts[b.name] * b.food.energy / b.food.regrow_time for b in world.biomes) / area_mpx
+
+    return {
+        "base_biomes": names,
+        "control_biomes": list(CONTROL_BIOME_NAMES),
+        "weights": dict(zip(names, weights)),
+        "weight_method": "biome area / total area (from biome_rect geometry)",
+        "parameters": parameters,
+        "supply_rate_check": {
+            "nominal_base": supply,
+            "nominal_control": density * energy / regrow,
+            "realised_base_rounded_counts": realised_rate(base, base_counts),
+            "realised_control_rounded_counts": realised_rate(control, ctrl_counts),
+        },
+        "food_item_counts": {
+            "base": base_counts, "base_total": sum(base_counts.values()),
+            "control": ctrl_counts, "control_total": sum(ctrl_counts.values()),
+        },
+    }
+
+
+def _build_control(base: WorldConfig, density: float, regrow: float, energy: float, radius: float,
+                   c_t: float, ratio: float, c_q: float) -> WorldConfig:
+    """Assemble the control WorldConfig from already-derived numbers."""
+    food = FoodType(CONTROL_FOOD_NAME, energy, regrow, radius, CONTROL_FOOD_COLOR)
+    biomes = tuple(BiomeConfig(name, c_t, ratio, food, density, CONTROL_TINT, c_q) for name in CONTROL_BIOME_NAMES)
+    return WorldConfig(width=base.width, height=base.height, biomes=biomes, energy=base.energy)
+
+
+def control_world(base: Optional[WorldConfig] = None) -> WorldConfig:
+    """A HOMOGENEOUS world with the same overall resources and mean medium as ``base`` (BRIEF-001 CTRL).
+
+    ``base`` defaults to ``default_world()`` and is never modified. The four quadrants are identical
+    copies that differ ONLY in their names (``CONTROL_BIOME_NAMES``), share one FoodType
+    ("control_food") and a neutral grey tint. Width, height and energy config are copied from ``base``.
+    See ``control_world_derivation`` for how each parameter is averaged (area-weighted; food energy is
+    chosen so the energy SUPPLY RATE matches).
+
+    Note: food item counts are rounded PER QUADRANT, so totals can differ slightly from the base
+    (for default_world: control 4 x 92 = 368 items vs heterogeneous 108+90+99+72 = 369).
+    Use ``food_item_counts`` to report the actual counts.
+    """
+    base = base or default_world()
+    p = control_world_derivation(base)["parameters"]
+    return _build_control(base, p["food_per_megapixel"]["result"], p["regrow_time"]["result"],
+                          p["food_energy"]["result"], p["food_radius"]["result"], p["drag_tangent"]["result"],
+                          p["drag_ratio"]["result"], p["drag_quadratic"]["result"])
 
 
 # --------------------------------------------------------------------------- #
@@ -123,14 +340,12 @@ class Engine:
 
     def biome_rect(self, index: int) -> Tuple[float, float, float, float]:
         """(x0, y0, x1, y1) of a biome."""
-        col, row = index % 2, index // 2
-        w, h = self.width / 2, self.height / 2
-        return col * w, row * h, (col + 1) * w, (row + 1) * h
+        return biome_rect_for(self.width, self.height, index)
 
-    def medium(self, x: float, y: float) -> Tuple[float, float]:
-        """Drag coefficients (along, across) at a position; used by every creature segment."""
+    def medium(self, x: float, y: float) -> Tuple[float, float, float]:
+        """Drag coefficients (along, across, quadratic-across) at a position; used by every segment."""
         b = self.config.biomes[self.biome_index(x, y)]
-        return b.drag_tangent, b.drag_tangent * b.drag_ratio
+        return b.drag_tangent, b.drag_tangent * b.drag_ratio, b.drag_quadratic
 
     # -- walls ------------------------------------------------------------------ #
 
@@ -200,6 +415,8 @@ class Engine:
         if creature.energy_fraction >= HUNGER_LIMIT:
             return
         x, y = creature.position
+        if not (math.isfinite(x) and math.isfinite(y)):
+            return  # broken physics state (NaN/inf): the ecosystem removes this creature right after the step
         reach = self._reach[creature.id]
         for cx in range(int((x - reach) // GRID_CELL), int((x + reach) // GRID_CELL) + 1):
             for cy in range(int((y - reach) // GRID_CELL), int((y + reach) // GRID_CELL) + 1):
