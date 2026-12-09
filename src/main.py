@@ -2,6 +2,9 @@
 
 Run from the project folder with:   python src/main.py        (optional: python src/main.py 7)
 The optional number is the random seed: the same seed gives the same world and the same founders.
+BRIEF-002 worlds:  python src/main.py 7 --k 3                 (local depletion, k = 3)
+                   python src/main.py 7 --k 3 --patches 3     (+ 3 drifting fertile patches per biome)
+Fertile patches are drawn as faint yellow-green circles; eaten food grows back faster inside them.
 
 LEFT : the arena. Four biomes (tinted rectangles), food (coloured dots), creatures coloured by
        the trait they emphasise most.
@@ -19,6 +22,7 @@ Mouse                                   Keyboard
 
 from __future__ import annotations
 
+import argparse
 import math
 import os
 import subprocess
@@ -33,7 +37,7 @@ import pygame
 
 import analytics
 from creature import Creature
-from engine import TIME_STEP
+from engine import TIME_STEP, PatchConfig, WorldConfig, default_world, with_depletion, with_patches
 from evolution import Ecosystem
 from experiment import Experiment, ExperimentArchive, ExperimentStatus
 from genome import MAX_SEGMENTS, N_GENES
@@ -51,6 +55,10 @@ PANEL_BG = (22, 24, 30)
 TEXT = (226, 228, 234)
 DIM = (140, 146, 158)
 LINE = (52, 56, 66)
+# Fertile patch overlay (BRIEF-002). Fixed in advance: yellow-green = "fertile ground", drawn faint so it
+# never hides food or creatures. Alpha is 0..255.
+PATCH_FILL = (200, 235, 110, 46)
+PATCH_EDGE = (150, 190, 60, 120)
 BAR_BG = (46, 50, 60)
 OK = (120, 200, 140)
 WARN = (220, 170, 90)
@@ -60,8 +68,9 @@ ERROR = (220, 110, 90)
 class Viewer:
     def __init__(self, seed: int = 1, size: Optional[Tuple[int, int]] = None,
                  archive_root: Optional[str | os.PathLike[str]] = None,
-                 headless: bool = False) -> None:
+                 headless: bool = False, world: Optional[WorldConfig] = None) -> None:
         pygame.init()
+        self.world: Optional[WorldConfig] = world   # None = default_world() (inside Ecosystem)
         if size is None:
             info = pygame.display.Info()
             screen_w = info.current_w if info.current_w > 0 else 1440
@@ -99,7 +108,7 @@ class Viewer:
 
     def new_world(self, seed: int) -> None:
         self.seed = seed
-        self.eco = Ecosystem(seed=seed)
+        self.eco = Ecosystem(self.world, seed=seed)
         self.selected: Optional[int] = None
         self.trail: Deque[Tuple[float, float]] = deque(maxlen=400)
         self.accumulator = 0.0
@@ -534,6 +543,8 @@ class Viewer:
                 else:
                     pygame.draw.circle(self.screen, food.color, (sx, sy), max(2, radius // 2), 1)
 
+        self.draw_patches()
+
         if len(self.trail) > 1:
             pygame.draw.lines(self.screen, (255, 255, 255), False, [self.to_screen(*p) for p in self.trail], 1)
 
@@ -545,6 +556,20 @@ class Viewer:
         shadow = self.f_small.render(hint, True, (30, 30, 36))
         self.screen.blit(shadow, (11, self.height - 21))
         self.screen.blit(self.f_small.render(hint, True, (235, 235, 240)), (10, self.height - 22))
+
+    def draw_patches(self) -> None:
+        """Faint circles for the drifting fertile patches (BRIEF-002); nothing if patches are off."""
+        engine = self.eco.engine
+        if not engine.patches.enabled:
+            return
+        radius = max(2, int(engine.patches.radius * self.zoom))
+        overlay = pygame.Surface((self.view_w, self.height), pygame.SRCALPHA)
+        for b in range(engine.patch_x.shape[0]):
+            for px, py in zip(engine.patch_x[b], engine.patch_y[b]):
+                sx, sy = self.to_screen(float(px), float(py))
+                pygame.draw.circle(overlay, PATCH_FILL, (sx, sy), radius)
+                pygame.draw.circle(overlay, PATCH_EDGE, (sx, sy), radius, 2)
+        self.screen.blit(overlay, (0, 0))
 
     def draw_creature(self, creature: Creature, selected: bool) -> None:
         rec = self.eco.records[creature.id]
@@ -821,9 +846,29 @@ class Viewer:
             self.shutdown()
 
 
-def main() -> None:
-    seed = int(sys.argv[1]) if len(sys.argv) > 1 else 1
-    Viewer(seed).run()
+def build_world_from_args(k: float, n_patches: int, radius: float, speed: float,
+                          contrast: float) -> Optional[WorldConfig]:
+    """The world chosen on the command line, or None for the default world (BRIEF-002 options)."""
+    if k == 1.0 and n_patches == 0:
+        return None
+    world = with_depletion(default_world(), k)
+    if n_patches > 0:
+        world = with_patches(world, PatchConfig(n_patches=n_patches, radius=radius, speed=speed, contrast=contrast))
+    return world
+
+
+def main(argv: Optional[List[str]] = None) -> None:
+    d = PatchConfig()
+    parser = argparse.ArgumentParser(description="EvoLife viewer")
+    parser.add_argument("seed", nargs="?", type=int, default=1, help="random seed (default 1)")
+    parser.add_argument("--k", type=float, default=1.0, help="local depletion factor (BRIEF-002); 1 = off")
+    parser.add_argument("--patches", type=int, default=0, help="drifting fertile patches per biome; 0 = off")
+    parser.add_argument("--radius", type=float, default=d.radius, help="patch radius in px")
+    parser.add_argument("--speed", type=float, default=d.speed, help="patch drift speed in px/s")
+    parser.add_argument("--contrast", type=float, default=d.contrast, help="regrowth speed inside/outside a patch")
+    args = parser.parse_args(argv)
+    world = build_world_from_args(args.k, args.patches, args.radius, args.speed, args.contrast)
+    Viewer(args.seed, world=world).run()
 
 
 if __name__ == "__main__":
