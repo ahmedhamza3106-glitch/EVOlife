@@ -31,6 +31,10 @@ TIME_STEP: float = 1.0 / 120.0
 FOOD_CHECK_EVERY: int = 4       # food pickup is tested every N physics steps (cheaper, still accurate)
 HUNGER_LIMIT: float = 0.99      # a creature above this energy fraction does not eat (leaves food for others)
 GRID_CELL: float = 100.0        # size of the cells used to find nearby food quickly
+# Spawn key of the drifting-patch random stream, as a child of SeedSequence(engine seed) (BRIEF-002).
+# Reason: patch motion must be repeatable for a seed AND must not draw from the food-placement RNG,
+# so that worlds with patches switched off stay bit-identical to the code before patches existed.
+PATCH_STREAM_KEY: int = 0
 
 
 # --------------------------------------------------------------------------- #
@@ -65,11 +69,35 @@ class BiomeConfig:
 
 
 @dataclass(frozen=True)
+class PatchConfig:
+    """Drifting fertile patches (BRIEF-002). ``n_patches = 0`` switches the whole mechanism off.
+
+    Every biome gets ``n_patches`` circles that drift slowly inside it. Food that has been eaten grows
+    back ``contrast`` times faster inside a patch than outside it. The inside/outside speeds are
+    re-normalised all the time so that the biome's TOTAL energy supply rate stays exactly the same as
+    without patches: patches move food supply around in space and time, they never add or remove any.
+    """
+
+    n_patches: int = 0          # patches per biome (count). 0 = off (default, behaviour unchanged)
+    radius: float = 150.0       # patch radius (px). Reason: 3 patches cover ~24% of a 1200x750 biome
+    speed: float = 5.0          # drift speed (px per simulated s). Reason: a few times faster than a
+                                # typical creature (~1 px/s), so a patch passes over a sitter and leaves it
+    contrast: float = 5.0       # regrowth speed inside / outside a patch (ratio, >= 1). 1 = no effect
+    turn_sigma: float = 0.5     # heading random walk (rad per sqrt(s)). Reason: smooth, wandering paths
+
+    @property
+    def enabled(self) -> bool:
+        return self.n_patches > 0
+
+
+@dataclass(frozen=True)
 class WorldConfig:
     width: float = 2400.0
     height: float = 1500.0
     biomes: Tuple[BiomeConfig, ...] = ()   # four biomes: top-left, top-right, bottom-left, bottom-right
     energy: EnergyConfig = field(default_factory=EnergyConfig)
+    # Drifting fertile patches (BRIEF-002); off by default. Kept LAST so positional constructors work.
+    patches: PatchConfig = field(default_factory=PatchConfig)
 
 
 def default_world() -> WorldConfig:
@@ -105,6 +133,62 @@ def with_quadratic_drag(world: WorldConfig, c_q: float) -> WorldConfig:
     if not math.isfinite(c_q) or c_q < 0.0:
         raise ValueError(f"drag_quadratic must be a finite number >= 0, got {c_q!r}")
     return replace(world, biomes=tuple(replace(b, drag_quadratic=c_q) for b in world.biomes))
+
+
+def with_depletion(world: WorldConfig, k: float) -> WorldConfig:
+    """Return a NEW world with LOCAL DEPLETION factor ``k`` (BRIEF-002, condition DEP).
+
+    In every biome the food item density AND the regrowth time are multiplied by ``k``. The energy
+    supply rate (density x energy per item / regrowth time) therefore stays the same: there is no
+    more and no less food in total, but there is a larger standing stock that renews more slowly in
+    any one spot. A creature that sits still only eats what grows back within its reach (unchanged);
+    a creature that moves eats the stock it runs into (k times more). ``k = 1`` returns an equal world.
+    The original ``world`` is not modified.
+    """
+    k = float(k)
+    if not math.isfinite(k) or k <= 0.0:
+        raise ValueError(f"depletion factor k must be a finite number > 0, got {k!r}")
+    biomes = tuple(replace(b, food_per_megapixel=b.food_per_megapixel * k,
+                           food=replace(b.food, regrow_time=b.food.regrow_time * k)) for b in world.biomes)
+    return replace(world, biomes=biomes)
+
+
+def with_patches(world: WorldConfig, patches: PatchConfig) -> WorldConfig:
+    """Return a NEW world that uses ``patches`` (validated). The original is not modified."""
+    validate_patches(world, patches)
+    return replace(world, patches=patches)
+
+
+def validate_patches(world: WorldConfig, patches: PatchConfig) -> None:
+    """Raise ValueError if ``patches`` cannot work in ``world`` (every patch must fit inside its biome)."""
+    if int(patches.n_patches) != patches.n_patches or patches.n_patches < 0:
+        raise ValueError(f"n_patches must be a whole number >= 0, got {patches.n_patches!r}")
+    for name in ("radius", "speed", "contrast", "turn_sigma"):
+        value = getattr(patches, name)
+        if not math.isfinite(value) or value < 0.0:
+            raise ValueError(f"patch {name} must be a finite number >= 0, got {value!r}")
+    if patches.contrast < 1.0:
+        raise ValueError(f"patch contrast must be >= 1 (faster inside), got {patches.contrast!r}")
+    if not patches.enabled:
+        return
+    if patches.radius <= 0.0:
+        raise ValueError("patch radius must be > 0 when patches are enabled")
+    for index in range(len(world.biomes)):
+        x0, y0, x1, y1 = biome_rect_for(world.width, world.height, index)
+        if 2 * patches.radius >= min(x1 - x0, y1 - y0):
+            raise ValueError(f"patch radius {patches.radius} does not fit inside biome {index} "
+                             f"({x1 - x0:.0f} x {y1 - y0:.0f} px)")
+
+
+def supply_rates(world: WorldConfig) -> Dict[str, float]:
+    """Nominal energy supply rate of each biome (energy per simulated second, whole biome).
+
+    = number of items (rounded as the engine does) x energy per item / regrowth time. This is the
+    rate at which food would come back if every item were eaten the moment it reappeared. Patches do
+    not change it (they are re-normalised to keep it), so it depends on density, energy and regrowth.
+    """
+    counts = food_item_counts(world)
+    return {b.name: counts[b.name] * b.food.energy / b.food.regrow_time for b in world.biomes}
 
 
 # --------------------------------------------------------------------------- #
@@ -326,6 +410,10 @@ class Engine:
         self.food_eaten_by_type: Dict[str, int] = {b.food.name: 0 for b in self.config.biomes}
         self._build_walls()
         self._build_food()
+        self.patches: PatchConfig = self.config.patches
+        validate_patches(self.config, self.patches)
+        if self.patches.enabled:
+            self._build_patches(seed)
 
     # -- biomes and medium ---------------------------------------------------- #
 
@@ -379,6 +467,134 @@ class Engine:
         for i, (fx, fy) in enumerate(zip(self.food_x, self.food_y)):
             self._grid.setdefault((int(fx // GRID_CELL), int(fy // GRID_CELL)), []).append(i)
 
+    # -- drifting fertile patches (BRIEF-002) -------------------------------------- #
+
+    def _build_patches(self, seed: int) -> None:
+        """Place the patches and prepare the per-item regrowth bookkeeping.
+
+        With patches ON, an eaten item no longer has a fixed "ready at" time. Instead it carries the
+        regrowth time it still needs (``_remaining``, in seconds at normal speed). Every update the
+        remaining time shrinks by dt x speed, where speed depends on whether the item lies inside a
+        patch right now. ``food_ready_at`` is +inf while an item is regrowing, and is set to the exact
+        moment it finished, so the rest of the engine (eating, viewer) works unchanged.
+        """
+        p = self.patches
+        child = np.random.SeedSequence(seed).spawn(PATCH_STREAM_KEY + 1)[PATCH_STREAM_KEY]
+        self.patch_rng = np.random.default_rng(child)
+        n_b, n_p = len(self.config.biomes), int(p.n_patches)
+        self.patch_x = np.zeros((n_b, n_p))
+        self.patch_y = np.zeros((n_b, n_p))
+        self._patch_bounds = np.zeros((n_b, 4))   # x_lo, y_lo, x_hi, y_hi allowed for patch centres
+        for b in range(n_b):
+            x0, y0, x1, y1 = self.biome_rect(b)
+            lo_x, lo_y, hi_x, hi_y = x0 + p.radius, y0 + p.radius, x1 - p.radius, y1 - p.radius
+            self._patch_bounds[b] = (lo_x, lo_y, hi_x, hi_y)
+            self.patch_x[b] = self.patch_rng.uniform(lo_x, hi_x, n_p)
+            self.patch_y[b] = self.patch_rng.uniform(lo_y, hi_y, n_p)
+        self.patch_heading = self.patch_rng.uniform(0.0, 2 * math.pi, (n_b, n_p))
+
+        self._fx = np.asarray(self.food_x, dtype=float)
+        self._fy = np.asarray(self.food_y, dtype=float)
+        self._fb = np.asarray(self.food_biome, dtype=int)
+        self._f_regrow = np.array([self.config.biomes[b].food.regrow_time for b in self.food_biome], dtype=float)
+        self._remaining = np.zeros(len(self.food_x))
+        self._waiting = np.zeros(len(self.food_x), dtype=bool)
+        self._biome_items = [np.flatnonzero(self._fb == b) for b in range(n_b)]
+        self._patch_last_update = self.time
+        self.food_regrow_speed = np.ones(len(self.food_x))   # current speed multiplier of each item
+        self._update_regrow_speed()
+
+    def _update_regrow_speed(self) -> None:
+        """Speed multiplier of every item: ``contrast`` x faster inside a patch, re-normalised per biome.
+
+        For a biome with n items of which n_in are inside a patch: m_out = n / (contrast*n_in + n - n_in)
+        and m_in = contrast * m_out, so that the SUM of multipliers is exactly n. The biome's supply rate
+        (sum of energy x multiplier / regrow time over its items) is then exactly the no-patch value.
+        """
+        p = self.patches
+        r2 = p.radius * p.radius
+        for b, items in enumerate(self._biome_items):
+            if items.size == 0:
+                continue
+            dx = self._fx[items, None] - self.patch_x[b][None, :]
+            dy = self._fy[items, None] - self.patch_y[b][None, :]
+            inside = np.any(dx * dx + dy * dy <= r2, axis=1)
+            n, n_in = items.size, int(inside.sum())
+            m_out = n / (p.contrast * n_in + (n - n_in))
+            self.food_regrow_speed[items] = np.where(inside, p.contrast * m_out, m_out)
+
+    def _move_patches(self, dt: float) -> None:
+        """Smooth random drift: the heading wanders, the patch moves at constant speed, and it
+        bounces off the edges of its own biome (so it never leaves the biome)."""
+        p = self.patches
+        self.patch_heading += p.turn_sigma * math.sqrt(dt) * self.patch_rng.standard_normal(self.patch_heading.shape)
+        self.patch_x += p.speed * dt * np.cos(self.patch_heading)
+        self.patch_y += p.speed * dt * np.sin(self.patch_heading)
+        lo_x, lo_y = self._patch_bounds[:, 0:1], self._patch_bounds[:, 1:2]
+        hi_x, hi_y = self._patch_bounds[:, 2:3], self._patch_bounds[:, 3:4]
+        for coord, lo, hi, axis in ((self.patch_x, lo_x, hi_x, "x"), (self.patch_y, lo_y, hi_y, "y")):
+            below, above = coord < lo, coord > hi
+            coord[:] = np.where(below, 2 * lo - coord, np.where(above, 2 * hi - coord, coord))
+            hit = below | above
+            if np.any(hit):
+                # reflect the heading: x-wall flips the x component, y-wall flips the y component
+                self.patch_heading[:] = np.where(hit, (math.pi - self.patch_heading) if axis == "x"
+                                                 else -self.patch_heading, self.patch_heading)
+        np.clip(self.patch_x, lo_x, hi_x, out=self.patch_x)   # safety for very large steps
+        np.clip(self.patch_y, lo_y, hi_y, out=self.patch_y)
+
+    def _update_patches(self) -> None:
+        """Move patches, refresh regrowth speeds, and advance the regrowth of every eaten item."""
+        dt = self.time - self._patch_last_update
+        if dt <= 0.0:
+            return
+        self._patch_last_update = self.time
+        # Regrowth during the elapsed interval uses the speeds that were valid during it.
+        waiting = self._waiting
+        if np.any(waiting):
+            speed = self.food_regrow_speed[waiting]
+            self._remaining[waiting] -= speed * dt
+            done_local = self._remaining[waiting] <= 0.0
+            if np.any(done_local):
+                idx = np.flatnonzero(waiting)[done_local]
+                # the exact moment the item finished (overshoot / speed seconds ago): no supply is lost
+                ready = self.time + self._remaining[idx] / self.food_regrow_speed[idx]
+                for i, t in zip(idx.tolist(), ready.tolist()):
+                    self.food_ready_at[i] = t
+                self._waiting[idx] = False
+                self._remaining[idx] = 0.0
+        self._move_patches(dt)
+        self._update_regrow_speed()
+
+    def supply_rate_now(self) -> Dict[str, float]:
+        """Current energy supply rate of each biome (energy per s if every item were eaten at once).
+
+        Equals ``supply_rates(config)`` at every moment; with patches it is computed from the live
+        multipliers, so it doubles as a runtime check of the re-normalisation.
+        """
+        rates: Dict[str, float] = {}
+        for b, biome in enumerate(self.config.biomes):
+            if self.patches.enabled:
+                items = self._biome_items[b]
+                rates[biome.name] = float(np.sum(self.food_regrow_speed[items]) * biome.food.energy
+                                          / biome.food.regrow_time)
+            else:
+                n = sum(1 for k in self.food_biome if k == b)
+                rates[biome.name] = n * biome.food.energy / biome.food.regrow_time
+        return rates
+
+    def consume_food(self, i: int) -> FoodType:
+        """Mark item ``i`` as eaten now and start its regrowth. Returns its food type."""
+        food = self.food_type(i)
+        if self.patches.enabled:
+            self.food_ready_at[i] = math.inf
+            self._remaining[i] = food.regrow_time
+            self._waiting[i] = True
+        else:
+            self.food_ready_at[i] = self.time + food.regrow_time
+        self.food_eaten_by_type[food.name] += 1
+        return food
+
     def food_type(self, i: int) -> FoodType:
         return self.config.biomes[self.food_biome[i]].food
 
@@ -407,6 +623,8 @@ class Engine:
         self.time += dt
         self._steps += 1
         if self._steps % FOOD_CHECK_EVERY == 0:
+            if self.patches.enabled:
+                self._update_patches()
             for creature in self.creatures:
                 if creature.alive:
                     self._collect_food(creature)
@@ -418,6 +636,13 @@ class Engine:
         if not (math.isfinite(x) and math.isfinite(y)):
             return  # broken physics state (NaN/inf): the ecosystem removes this creature right after the step
         reach = self._reach[creature.id]
+        # Bounding boxes of the creature's segments (left, bottom, right, top). A food item farther than
+        # its radius outside EVERY box cannot touch any segment, so the exact (slow) point query is only
+        # run on shapes whose box is close enough. This is an exact pre-filter: results are unchanged.
+        boxes = []
+        for shape in creature.shapes:
+            bb = shape.cache_bb()
+            boxes.append((shape, bb.left, bb.bottom, bb.right, bb.top))
         for cx in range(int((x - reach) // GRID_CELL), int((x + reach) // GRID_CELL) + 1):
             for cy in range(int((y - reach) // GRID_CELL), int((y + reach) // GRID_CELL) + 1):
                 for i in self._grid.get((cx, cy), ()):
@@ -427,9 +652,11 @@ class Engine:
                     if (fx - x) ** 2 + (fy - y) ** 2 > reach * reach:
                         continue  # clearly too far: skip the exact test
                     food = self.food_type(i)
-                    if any(s.point_query((fx, fy)).distance <= food.radius for s in creature.shapes):
+                    r = food.radius
+                    if any(left - r <= fx <= right + r and bottom - r <= fy <= top + r
+                           and s.point_query((fx, fy)).distance <= r
+                           for s, left, bottom, right, top in boxes):
                         creature.add_energy(food.energy, food.name)
-                        self.food_ready_at[i] = self.time + food.regrow_time
-                        self.food_eaten_by_type[food.name] += 1
+                        self.consume_food(i)
                         if creature.energy_fraction >= HUNGER_LIMIT:
                             return
