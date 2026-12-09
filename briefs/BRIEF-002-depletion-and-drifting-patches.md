@@ -1,5 +1,5 @@
 # BRIEF-002: Make movement pay through the environment (local depletion + drifting fertile patches)
-Status: in-progress (Step A pilot done; waiting for the user's approval of k / patch values before Step B)
+Status: done (Step B: BASE vs DEP k=10, seeds 11-20; results in results/BRIEF-002/results.md)
 
 ## Goal & Hypothesis
 Context: BRIEF-001 (PR 3) found no significant difference after Bonferroni, but a strong hint: single-segment (stationary) bodies were ~41% in HET vs ~12% in CTRL (p=0.049, Cliff's delta 0.80). Likely cause: food regrows fast, so sitting still is enough; the rich Pond acts as a refuge.
@@ -41,3 +41,5 @@ Secondary (exploratory, labelled so): mean path length per creature, mean limb c
 - Primary outcome unchanged: single-segment share over the last 20% of the run. One planned comparison (DEP vs BASE):
   exact paired sign-flip test, alpha 0.05 (also reported against the original 0.025), Cliff's delta with paired bootstrap CI, raw p.
 - Secondary (exploratory): mean path length, mean net displacement, mean limb count, class shares, population, per-biome population.
+- Step B result: single-segment share BASE 0.318 vs DEP 0.016, DEP lower in 10/10 pairs, exact sign-flip p = 0.002,
+  Cliff's delta -0.86 [-1.00, -0.64]. Mechanism (movement vs limb sweep in dense food) not separated. See results/BRIEF-002/.
