@@ -34,3 +34,10 @@ Secondary (exploratory, labelled so): mean path length per creature, mean limb c
 - Patch regrowth: an eaten item regrows at speed m_in inside a patch and m_out outside, re-normalised every 1/30 s per
   biome so that the sum of speeds equals the item count (supply exactly equal to BASE).
 - Pilot (3 seeds, 1200 s): see `results/BRIEF-002-pilot/SUMMARY.md`. k and patch values are pilot choices.
+
+## Step B scope (approved by the user 2026-12-09, fixed BEFORE any Step B data)
+- Conditions: BASE vs DEP with k = 10 only. DEP_PATCH is dropped from Step B (pilot showed no added effect; patches become future work).
+- Seeds 11..20 (fresh; seeds 1-3 were used to choose k in the pilot), paired founders across conditions, 2400 simulated s.
+- Primary outcome unchanged: single-segment share over the last 20% of the run. One planned comparison (DEP vs BASE):
+  exact paired sign-flip test, alpha 0.05 (also reported against the original 0.025), Cliff's delta with paired bootstrap CI, raw p.
+- Secondary (exploratory): mean path length, mean net displacement, mean limb count, class shares, population, per-biome population.
