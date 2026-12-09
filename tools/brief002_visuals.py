@@ -122,14 +122,16 @@ def _row(images: Sequence[Image.Image], gap: int = 6) -> Image.Image:
     return row
 
 
-def combine(out: Path, labels: Sequence[str], seed: int, gif_fps: float, scale: float) -> None:
+def combine(out: Path, labels: Sequence[str], seed: int, gif_fps: float, scale: float, every: int = 1) -> None:
+    if every < 1:
+        raise ValueError(f"--every must be >= 1, got {every}")
     data = {lab: np.load(out / f"{lab}_seed{seed:02d}.npz") for lab in labels}
     n = min(len(d["full"]) for d in data.values())
     for view in ("full", "zoom"):
         if n == 0:
             break
         frames = []
-        for f in range(n):
+        for f in range(0, n, every):
             panels = []
             for lab in labels:
                 d = data[lab]
@@ -142,7 +144,7 @@ def combine(out: Path, labels: Sequence[str], seed: int, gif_fps: float, scale: 
         path = out / f"pilot_{view}_seed{seed:02d}.gif"
         frames[0].save(path, save_all=True, append_images=frames[1:], duration=int(1000 / gif_fps), loop=0,
                        optimize=True)
-        print(f"wrote {path} ({n} frames)")
+        print(f"wrote {path} ({len(frames)} frames)")
     rows = []
     for lab in labels:
         d = data[lab]
@@ -187,6 +189,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     c.add_argument("--seed", type=int, default=1)
     c.add_argument("--gif-fps", type=float, default=12.0)
     c.add_argument("--scale", type=float, default=0.75)
+    c.add_argument("--every", type=int, default=1, help="keep every N-th frame (smaller GIF)")
     args = parser.parse_args(argv)
     if args.cmd == "render":
         patches = PatchConfig(n_patches=args.n_patches, radius=args.radius, speed=args.speed,
@@ -194,7 +197,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         render(args.condition, args.k, patches, args.seed, args.snap_times, args.warmup, args.record,
                args.fps_sim, args.out)
     else:
-        combine(args.out, args.labels, args.seed, args.gif_fps, args.scale)
+        combine(args.out, args.labels, args.seed, args.gif_fps, args.scale, args.every)
     return 0
 
 

@@ -1,5 +1,5 @@
 # BRIEF-002: Make movement pay through the environment (local depletion + drifting fertile patches)
-Status: draft
+Status: in-progress (Step A pilot done; waiting for the user's approval of k / patch values before Step B)
 
 ## Goal & Hypothesis
 Context: BRIEF-001 (PR 3) found no significant difference after Bonferroni, but a strong hint: single-segment (stationary) bodies were ~41% in HET vs ~12% in CTRL (p=0.049, Cliff's delta 0.80). Likely cause: food regrows fast, so sitting still is enough; the rich Pond acts as a refuge.
@@ -25,3 +25,12 @@ Secondary (exploratory, labelled so): mean path length per creature, mean limb c
 - Patches must stay inside their biome; patch overlap allowed.
 - Blind movement: creatures have no senses, so movement only helps via random encounter with accumulated food. Do not add sensing in this brief.
 - If DEP alone already removes the single-segment advantage, report it; PATCH is then judged by secondary outcomes.
+
+## Planner notes (Step A)
+- Implemented: `engine.with_depletion(world, k)`, `engine.PatchConfig` (in `WorldConfig.patches`, `n_patches = 0` = off),
+  `engine.supply_rates`, `Engine.supply_rate_now`; viewer overlay + `--k/--patches` options in `src/main.py`;
+  `tools/brief002_runner.py`, `tools/brief002_pilot_summary.py`, `tools/brief002_visuals.py`; tests in `src/test_brief002.py`
+  (golden-hash regression = default behaviour bit-identical; nominal and measured supply within 1%).
+- Patch regrowth: an eaten item regrows at speed m_in inside a patch and m_out outside, re-normalised every 1/30 s per
+  biome so that the sum of speeds equals the item count (supply exactly equal to BASE).
+- Pilot (3 seeds, 1200 s): see `results/BRIEF-002-pilot/SUMMARY.md`. k and patch values are pilot choices.
