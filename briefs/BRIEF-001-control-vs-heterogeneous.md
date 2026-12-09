@@ -1,5 +1,5 @@
 # BRIEF-001: Control vs heterogeneous world (first scientific experiment)
-Status: draft
+Status: in-progress
 
 ## Goal & Hypothesis
 Question: do environments that differ in drag and food regrowth (4-biome world) lead to different evolved body-plan distributions than a homogeneous control world with the same overall resources, with NO fitness function?
