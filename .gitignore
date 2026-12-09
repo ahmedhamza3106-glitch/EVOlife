@@ -5,3 +5,9 @@ __pycache__/
 
 # VS Code specific settings
 .vscode/
+
+# Temporary experiment check folders and caches
+experiments_runtime_check/
+tmp_experiment_check/
+.pytest_cache/
+.claude/settings.local.json
