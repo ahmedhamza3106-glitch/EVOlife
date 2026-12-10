@@ -1,0 +1,194 @@
+{
+  "brief": "BRIEF-001",
+  "status": "complete",
+  "condition": "HET",
+  "seed": 7,
+  "duration": 2400.0,
+  "n_steps_planned": 288000,
+  "end_time": 2400.000000007149,
+  "extinct_at": null,
+  "final_population": 120,
+  "counters": {
+    "births": 4366,
+    "deaths_starvation": 4061,
+    "deaths_old_age": 225,
+    "deaths_numerical_error": 0
+  },
+  "nan_events": [],
+  "nan_failure_fraction": 0.01,
+  "time_at_cap_seconds": 915.1333333333333,
+  "wall_clock_seconds": 366.96866894100003,
+  "food_item_counts": {
+    "Pond": 108,
+    "Meadow": 90,
+    "Mud": 99,
+    "Ice": 72
+  },
+  "food_item_total": 369,
+  "quadrants": {
+    "TL": "Pond",
+    "TR": "Meadow",
+    "BL": "Mud",
+    "BR": "Ice"
+  },
+  "git": {
+    "commit": "16867995f23c43b2559a4b7c7a6e0531b8c12adb",
+    "dirty": false,
+    "status_porcelain": "",
+    "allow_dirty_used": false
+  },
+  "environment": {
+    "python": "3.13.18",
+    "platform": "Linux-6.18.44-fc-v1422-x86_64-with-glibc2.39",
+    "pymunk": "7.4.0",
+    "numpy": "2.5.3",
+    "pandas": "3.0.5"
+  },
+  "drag_model": {
+    "description": "anisotropic LINEAR drag (resistive force theory: separate tangent/normal coefficients, exponential velocity decay per step) + optional QUADRATIC normal drag sampled at 5 points along each segment (implicit step); quadratic term is skipped when c_q == 0",
+    "drag_quadratic_per_biome": {
+      "Pond": 0.0,
+      "Meadow": 0.0,
+      "Mud": 0.0,
+      "Ice": 0.0
+    },
+    "quadratic_enabled": false,
+    "constants": {
+      "TIME_STEP": 0.008333333333333333,
+      "QUAD_DRAG_SAMPLES": 5,
+      "SEGMENT_DENSITY": 0.001,
+      "MOTOR_GAIN": 8.0,
+      "MOTOR_RATE_LIMIT": 10.0,
+      "FOOD_CHECK_EVERY": 4,
+      "HUNGER_LIMIT": 0.99,
+      "NAN_CHECK_EVERY": 4
+    }
+  },
+  "world_config": {
+    "width": 2400.0,
+    "height": 1500.0,
+    "biomes": [
+      {
+        "name": "Pond",
+        "drag_tangent": 0.01,
+        "drag_ratio": 15.0,
+        "food": {
+          "name": "algae",
+          "energy": 8.0,
+          "regrow_time": 6.0,
+          "radius": 9.0,
+          "color": [
+            96,
+            190,
+            120
+          ]
+        },
+        "food_per_megapixel": 120.0,
+        "tint": [
+          205,
+          228,
+          238
+        ],
+        "drag_quadratic": 0.0
+      },
+      {
+        "name": "Meadow",
+        "drag_tangent": 0.01,
+        "drag_ratio": 30.0,
+        "food": {
+          "name": "berries",
+          "energy": 30.0,
+          "regrow_time": 30.0,
+          "radius": 10.0,
+          "color": [
+            222,
+            80,
+            90
+          ]
+        },
+        "food_per_megapixel": 100.0,
+        "tint": [
+          226,
+          236,
+          205
+        ],
+        "drag_quadratic": 0.0
+      },
+      {
+        "name": "Mud",
+        "drag_tangent": 0.04,
+        "drag_ratio": 30.0,
+        "food": {
+          "name": "roots",
+          "energy": 18.0,
+          "regrow_time": 15.0,
+          "radius": 10.0,
+          "color": [
+            172,
+            120,
+            70
+          ]
+        },
+        "food_per_megapixel": 110.0,
+        "tint": [
+          222,
+          208,
+          190
+        ],
+        "drag_quadratic": 0.0
+      },
+      {
+        "name": "Ice",
+        "drag_tangent": 0.005,
+        "drag_ratio": 30.0,
+        "food": {
+          "name": "crystals",
+          "energy": 60.0,
+          "regrow_time": 60.0,
+          "radius": 11.0,
+          "color": [
+            120,
+            150,
+            235
+          ]
+        },
+        "food_per_megapixel": 80.0,
+        "tint": [
+          226,
+          232,
+          246
+        ],
+        "drag_quadratic": 0.0
+      }
+    ],
+    "energy": {
+      "capacity_per_mass": 20.0,
+      "initial_fraction": 1.0,
+      "basal_per_mass": 0.3,
+      "actuation_coeff": 3e-06
+    }
+  },
+  "ecosystem_config": {
+    "founders": 40,
+    "max_population": 120,
+    "max_age": 400.0,
+    "corpse_time": 6.0,
+    "maturity_age": 15.0,
+    "reproduction_interval": 0.5,
+    "energy_threshold": 0.65,
+    "reserve_fraction": 0.25,
+    "cooldown": 20.0,
+    "birth_energy_fraction": 0.5,
+    "birth_overhead": 0.25,
+    "spawn_distance": [
+      30.0,
+      80.0
+    ],
+    "mutation_rate": 0.09,
+    "mutation_sigma": 0.15,
+    "reset_rate": 0.013,
+    "snapshot_interval": 5.0
+  },
+  "control_derivation": null,
+  "snapshot_interval": 5.0
+}

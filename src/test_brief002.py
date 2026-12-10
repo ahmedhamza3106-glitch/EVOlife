@@ -37,6 +37,15 @@ GOLDEN_SEED = 7
 GOLDEN_SECONDS = 30.0
 GOLDEN_HASH = "2c327950301f273140f19d2fa2e0ac4920cd5230b852a6c4194109277e2e93d2"
 GOLDEN_POPULATION = 58
+# Floating-point results are deterministic per platform but not identical across platforms (different compilers
+# and math libraries inside pymunk/numpy). The hash above was recorded on Linux. The Windows hash below was recorded
+# in GitHub Actions (windows-latest, Python 3.14.10, pymunk 7.4.0) on the code AFTER BRIEF-002, so on Windows this
+# test guards against future changes to the default behaviour; the "identical to before BRIEF-002" claim itself
+# rests on the Linux hash. The population after 30 s (58) is the same on both platforms.
+GOLDEN_HASH_BY_PLATFORM = {
+    "linux": GOLDEN_HASH,
+    "win32": "91e8f96beba5ec19a8465375483cf3e57124089a4d0abcbf590ebdd59391d271",
+}
 
 
 def _state_hash(eco: Ecosystem) -> str:
@@ -63,7 +72,10 @@ def test_default_behaviour_is_bit_identical_to_before_brief002() -> None:
     eco = Ecosystem(seed=GOLDEN_SEED)
     eco.run(GOLDEN_SECONDS)
     assert eco.population == GOLDEN_POPULATION
-    assert _state_hash(eco) == GOLDEN_HASH
+    expected = GOLDEN_HASH_BY_PLATFORM.get(sys.platform)
+    if expected is None:
+        pytest.skip(f"no golden hash recorded for platform {sys.platform!r} (only population was checked)")
+    assert _state_hash(eco) == expected
 
 
 # --------------------------------------------------------------------------- #
