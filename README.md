@@ -109,7 +109,7 @@ results/    committed results, plots and per-run summaries
 docs/       README media
 ```
 
-Reproduce experiment 2 (slow: about 100 minutes on 4 cores): `python tools/brief002_runner.py --conditions BASE DEP --k 10 --seeds 11 12 13 14 15 16 17 18 19 20`, then `python tools/brief002_analysis.py`. Check each script's `--help` for options.
+Reproduce experiment 2 (slow: one 2400 s run takes roughly 15 to 25 minutes, so 20 runs take several hours in one process; we split seeds across 4 parallel processes for about 100 minutes): `python tools/brief002_runner.py --conditions BASE DEP --k 10 --seeds 11 12 13 14 15 16 17 18 19 20`, then `python tools/brief002_analysis.py`. Check each script's `--help` for options.
 
 ## Related work
 
