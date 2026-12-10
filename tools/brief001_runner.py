@@ -216,15 +216,23 @@ def records_table(eco: Ecosystem, end_time: float, condition: str, seed: int) ->
 
 def run_one(condition: str, seed: int, duration: float, out_root: Path, git: Dict[str, object],
             allow_dirty: bool, log: Callable[[str], None] = print,
-            progress_every: float = PROGRESS_EVERY) -> dict:
+            progress_every: float = PROGRESS_EVERY, world: Optional[WorldConfig] = None,
+            extra_metadata: Optional[dict] = None, brief: str = "BRIEF-001") -> dict:
     """Simulate one (condition, seed) and write its three files. Returns the metadata dict.
+
+    ``world`` (optional) overrides ``build_world(condition)``; later briefs (BRIEF-002) use it to run
+    their own conditions with the same logging. ``extra_metadata`` is merged into metadata.json and
+    ``brief`` is written as its "brief" field.
 
     Raises NumericalFailure (after writing all files, status "failed_numerical") if too many
     creatures died of NaN/inf physics.
     """
     if not (math.isfinite(duration) and duration > 0):
         raise ValueError(f"duration must be a positive number of seconds, got {duration}")
-    world, derivation = build_world(condition)
+    if world is None:
+        world, derivation = build_world(condition)
+    else:
+        derivation = None
     cfg = EcosystemConfig()
     run_dir = out_root / run_dir_name(condition, seed)
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -277,7 +285,7 @@ def run_one(condition: str, seed: int, duration: float, out_root: Path, git: Dic
     engine = eco.engine
     food_counts = {b.name: sum(1 for i in engine.food_biome if i == k) for k, b in enumerate(world.biomes)}
     metadata = {
-        "brief": "BRIEF-001",
+        "brief": brief,
         "status": STATUS_FAILED_NUMERICAL if failed else STATUS_COMPLETE,
         "condition": condition,
         "seed": seed,
@@ -301,6 +309,7 @@ def run_one(condition: str, seed: int, duration: float, out_root: Path, git: Dic
         "ecosystem_config": asdict(cfg),
         "control_derivation": derivation,
         "snapshot_interval": cfg.snapshot_interval,
+        **(extra_metadata or {}),
     }
     atomic_write_text(run_dir / "metadata.json", json.dumps(metadata, indent=2, default=_json_default))
     log(f"{label} finished: status={metadata['status']} end={end_time:.1f} s pop={eco.population} "
