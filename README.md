@@ -51,7 +51,7 @@ Viewer controls:
 | | | C | fit the whole arena |
 | | | G | new world, R restart this world, Esc quit |
 
-Tests: `pip install pytest` then `python -m pytest -q` (69 tests). They run headless; set `SDL_VIDEODRIVER=dummy` if no display is available.
+Tests: `pip install pytest` then `python -m pytest -q` (69 tests). They run headless; set `SDL_VIDEODRIVER=dummy` if no display is available. GitHub Actions runs them on Windows and Ubuntu with Python 3.14 on every pull request.
 
 ## Results
 
@@ -86,7 +86,7 @@ Details, all secondary outcomes and plots: [`results/BRIEF-002/results.md`](resu
 - **Why it happens is not shown.** Two explanations fit experiment 2 and were not separated: (a) moving to new food pays when local food runs out; (b) with 10x denser food, a body with more limbs sweeps over more food items even without travelling far. The doubled displacement fits (a) but does not rule out (b).
 - **Start-up windfall.** k = 10 also means 10x more food standing at t = 0. The difference lasts long after the slowest regrowth time (600 s), but the windfall itself was not controlled for.
 - **Small n.** 10 seeds per condition. With 10 pairs the smallest possible exact p is 0.002, so experiment 2 hit the floor.
-- **One machine, not the target one.** All batch runs were headless on a Linux cloud machine (Python 3.13, pymunk 7.4), not on the Windows 11 / Python 3.14 setup the project was built for. The same seed on another platform may not reproduce the exact numbers. The viewer has not yet been confirmed on Windows for this version.
+- **One machine, not the target one.** All batch runs were headless on a Linux cloud machine (Python 3.13, pymunk 7.4), not on the Windows 11 / Python 3.14 setup the project was built for. The same seed on another platform may not reproduce the exact numbers. The test suite passes on Windows (GitHub Actions, Python 3.14), but the experiments were not re-run there, and the viewer window has not yet been checked by hand on Windows for this version.
 - **Population cap.** Runs sat at the cap of 120 most of the time; its effect was not studied.
 - **Simplifications.** Energy is linear in mass (real metabolism scales roughly with mass^0.75), creatures have no senses, mutation load is high, and creatures do not collide with each other.
 - **Local adaptation to biomes is not demonstrated.** Experiment 1 was null.
